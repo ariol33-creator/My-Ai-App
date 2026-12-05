@@ -1,11 +1,12 @@
 import json
 from datetime import date
 
+import markdown
 import pandas as pd
 import streamlit as st
 from openai import OpenAI
 
-st.set_page_config(page_title="Fitness Coach", page_icon="💪")
+st.set_page_config(page_title="Fitness Coach", page_icon=":material/fitness_center:")
 
 client = OpenAI(
     base_url="https://openrouter.ai/api/v1",
@@ -16,6 +17,85 @@ SYSTEM = """You are a friendly fitness and nutrition coach.
 Answer in English, short and clear.
 Give safe, general advice. For injuries, illness, pregnancy or eating
 disorders, recommend seeing a doctor."""
+
+# ---------- design ----------
+st.markdown(
+    """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,700;1,800&family=Barlow:wght@400;500;600&display=swap');
+
+html, body, [class*="css"] { font-family: 'Barlow', sans-serif; }
+
+h1, h2, h3 {
+    font-family: 'Barlow Condensed', sans-serif !important;
+    font-style: italic;
+    font-weight: 800 !important;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+h1 {
+    font-size: 2.8rem !important;
+    border-left: 8px solid #FF4D00;
+    padding-left: 14px !important;
+    line-height: 1.05 !important;
+}
+.block-container { padding-top: 2.5rem; max-width: 860px; }
+
+/* tabs */
+button[data-baseweb="tab"] {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 1.05rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+/* buttons */
+.stButton > button, .stDownloadButton > button {
+    background: linear-gradient(135deg, #FF4D00, #FF8A00);
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-weight: 700;
+    font-size: 1.05rem;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    padding: 0.55rem 1.2rem;
+    transform: skew(-6deg);
+    transition: all .15s ease;
+}
+.stButton > button:hover, .stDownloadButton > button:hover {
+    filter: brightness(1.15);
+    color: #fff;
+    border: none;
+}
+
+/* metric cards */
+[data-testid="stMetric"] {
+    background: #171A20;
+    border-left: 4px solid #FF4D00;
+    border-radius: 6px;
+    padding: 12px 14px;
+}
+[data-testid="stMetricValue"] {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-weight: 800;
+    font-size: 2rem;
+}
+[data-testid="stMetricLabel"] {
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    font-size: .75rem;
+}
+
+/* progress bar */
+.stProgress > div > div > div > div { background-color: #FF4D00; }
+hr { border-color: #2A2E36; }
+</style>
+""",
+    unsafe_allow_html=True,
+)
 
 
 def ask(msgs):
@@ -29,6 +109,41 @@ def ask(msgs):
         return f"Error: {e}"
 
 
+def make_html(title, subtitle, body_md):
+    body = markdown.markdown(body_md, extensions=["tables", "sane_lists"])
+    css = """
+    @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,800&family=Barlow:wght@400;600&display=swap');
+    *{box-sizing:border-box}
+    body{margin:0;background:#eceef1;font-family:'Barlow',Arial,sans-serif;color:#1b1d21;line-height:1.55}
+    .page{max-width:820px;margin:0 auto;background:#fff}
+    .hero{background:linear-gradient(135deg,#0b0d10 60%,#FF4D00);color:#fff;padding:44px 36px 34px}
+    .hero h1{margin:0;font-family:'Barlow Condensed',Arial,sans-serif;font-style:italic;font-weight:800;
+             font-size:46px;text-transform:uppercase;letter-spacing:1.5px;line-height:1}
+    .hero p{margin:10px 0 0;opacity:.85;letter-spacing:2px;text-transform:uppercase;font-size:13px}
+    .content{padding:28px 36px 40px}
+    h1,h2,h3{font-family:'Barlow Condensed',Arial,sans-serif;font-style:italic;text-transform:uppercase;letter-spacing:1px}
+    h2{color:#FF4D00;border-bottom:3px solid #FF4D00;padding-bottom:4px;margin-top:30px;font-size:28px}
+    h3{background:#0b0d10;color:#fff;display:inline-block;padding:4px 14px;margin:22px 0 8px;font-size:20px}
+    table{border-collapse:collapse;width:100%;margin:12px 0;font-size:15px}
+    th{background:#0b0d10;color:#fff;text-align:left;padding:9px 10px;text-transform:uppercase;font-size:13px;letter-spacing:1px}
+    td{padding:8px 10px;border-bottom:1px solid #e3e5e8}
+    tr:nth-child(even) td{background:#f6f7f8}
+    li{margin:3px 0}
+    strong{color:#d63e00}
+    .foot{padding:16px 36px;background:#0b0d10;color:#aaa;font-size:12px;letter-spacing:1px;text-transform:uppercase}
+    @media print{body{background:#fff}.hero,h3,th,.foot{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+    """
+    return (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        f"<title>{title}</title><style>{css}</style></head><body><div class='page'>"
+        f"<div class='hero'><h1>{title}</h1><p>{subtitle} &nbsp;|&nbsp; {date.today():%d %b %Y}</p></div>"
+        f"<div class='content'>{body}</div>"
+        "<div class='foot'>General tips only. Not medical advice.</div>"
+        "</div></body></html>"
+    )
+
+
 # ---------- state ----------
 for key, default in {
     "msgs": [],
@@ -39,11 +154,18 @@ for key, default in {
     if key not in st.session_state:
         st.session_state[key] = default
 
-st.title("💪 My Fitness Coach")
+st.title("My Fitness Coach")
 st.caption("General tips only, not medical advice.")
 
 tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
-    ["💬 Coach", "🏋️ Plan", "🥗 Nutrition", "💧 Water", "📓 Log", "📈 Progress"]
+    [
+        ":material/forum: Coach",
+        ":material/fitness_center: Plan",
+        ":material/restaurant: Nutrition",
+        ":material/water_drop: Water",
+        ":material/edit_note: Log",
+        ":material/show_chart: Progress",
+    ]
 )
 
 # ---------- Tab 1: Chat ----------
@@ -60,7 +182,7 @@ with tab1:
         st.session_state.msgs.append({"role": "assistant", "content": answer})
         with st.chat_message("assistant"):
             st.write(answer)
-    if st.session_state.msgs and st.button("Clear chat"):
+    if st.session_state.msgs and st.button("Clear chat", icon=":material/delete:"):
         st.session_state.msgs = []
         st.rerun()
 
@@ -76,19 +198,25 @@ with tab2:
         "Where?", ["Home, no equipment", "Home, dumbbells", "Gym", "Outdoors"]
     )
     limits = st.text_input("Injuries or limitations (optional)")
-    if st.button("Create workout plan"):
+    if st.button("Create workout plan", icon=":material/bolt:"):
         with st.spinner("Creating your plan..."):
             text = (
                 f"Create a weekly workout plan. Goal: {goal}. Experience: {level}. "
                 f"{days} days per week, {minutes} minutes each. Location: {place}. "
-                f"Limitations: {limits or 'none'}. For each day list exercises, "
-                "sets, reps and rest times. Add a short warm-up and cool-down."
+                f"Limitations: {limits or 'none'}. Use markdown: a '## Day' heading "
+                "for each day, then a table with the columns Exercise, Sets, Reps, Rest. "
+                "Add a short warm-up and cool-down as bullet lists."
             )
             st.session_state.plan = ask([{"role": "user", "content": text}])
+            st.session_state.plan_sub = f"{goal} | {level} | {days} days"
     if "plan" in st.session_state:
         st.markdown(st.session_state.plan)
         st.download_button(
-            "Download plan", st.session_state.plan, file_name="workout_plan.txt"
+            "Download plan",
+            make_html("Workout Plan", st.session_state.plan_sub, st.session_state.plan),
+            file_name="workout_plan.html",
+            mime="text/html",
+            icon=":material/download:",
         )
 
 # ---------- Tab 3: Nutrition ----------
@@ -128,19 +256,25 @@ with tab3:
     st.caption("Estimates (Mifflin-St Jeor). Not a replacement for medical advice.")
 
     prefs = st.text_input("Preferences or allergies (optional)", key="prefs")
-    if st.button("Create meal plan"):
+    if st.button("Create meal plan", icon=":material/bolt:"):
         with st.spinner("Creating your meal plan..."):
             text = (
                 f"Create a one-day meal plan with about {kcal:.0f} kcal, "
                 f"{protein:.0f} g protein, {carbs:.0f} g carbs and {fat:.0f} g fat "
                 f"(goal: {diet_goal}). Preferences/allergies: {prefs or 'none'}. "
-                "List meals with approximate calories and protein, plus a short shopping list."
+                "Use markdown: a table with the columns Meal, Food, Calories, Protein. "
+                "Then a '## Shopping list' section as a bullet list."
             )
             st.session_state.meal = ask([{"role": "user", "content": text}])
+            st.session_state.meal_sub = f"{diet_goal} | {kcal:.0f} kcal"
     if "meal" in st.session_state:
         st.markdown(st.session_state.meal)
         st.download_button(
-            "Download meal plan", st.session_state.meal, file_name="meal_plan.txt"
+            "Download meal plan",
+            make_html("Meal Plan", st.session_state.meal_sub, st.session_state.meal),
+            file_name="meal_plan.html",
+            mime="text/html",
+            icon=":material/download:",
         )
 
 # ---------- Tab 4: Water ----------
@@ -149,17 +283,17 @@ with tab4:
     st.metric("Today", f"{st.session_state.water} ml")
     st.progress(min(st.session_state.water / water_goal, 1.0))
     w1, w2, w3 = st.columns(3)
-    if w1.button("+250 ml"):
+    if w1.button("+250 ml", icon=":material/water_drop:"):
         st.session_state.water += 250
         st.rerun()
-    if w2.button("+500 ml"):
+    if w2.button("+500 ml", icon=":material/water_drop:"):
         st.session_state.water += 500
         st.rerun()
-    if w3.button("Reset"):
+    if w3.button("Reset", icon=":material/restart_alt:"):
         st.session_state.water = 0
         st.rerun()
     if st.session_state.water >= water_goal:
-        st.success("Goal reached! 🎉")
+        st.success("Goal reached!", icon=":material/check_circle:")
 
 # ---------- Tab 5: Workout log ----------
 with tab5:
@@ -168,7 +302,7 @@ with tab5:
     sets = l1.number_input("Sets", 1, 20, 3)
     reps = l2.number_input("Reps", 1, 100, 10)
     kg = l3.number_input("Weight (kg)", 0.0, 500.0, 0.0, step=2.5)
-    if st.button("Add to log"):
+    if st.button("Add to log", icon=":material/add:"):
         if ex.strip():
             st.session_state.workouts.append(
                 {"date": str(date.today()), "exercise": ex.strip(),
@@ -179,22 +313,22 @@ with tab5:
             st.warning("Please enter an exercise.")
     if st.session_state.workouts:
         st.dataframe(pd.DataFrame(st.session_state.workouts), use_container_width=True)
-        if st.button("Clear log"):
+        if st.button("Clear log", icon=":material/delete:"):
             st.session_state.workouts = []
             st.rerun()
 
 # ---------- Tab 6: Progress ----------
 with tab6:
     new_w = st.number_input("Today's weight (kg)", 30.0, 250.0, 70.0, step=0.1, key="new_w")
-    if st.button("Save weight"):
+    if st.button("Save weight", icon=":material/save:"):
         st.session_state.weights.append({"date": str(date.today()), "kg": new_w})
         st.rerun()
     if st.session_state.weights:
         df = pd.DataFrame(st.session_state.weights)
-        st.line_chart(df.set_index("date")["kg"])
+        st.line_chart(df.set_index("date")["kg"], color="#FF4D00")
         change = df["kg"].iloc[-1] - df["kg"].iloc[0]
         st.metric("Change since first entry", f"{change:+.1f} kg")
-        if st.button("Reset weights"):
+        if st.button("Reset weights", icon=":material/delete:"):
             st.session_state.weights = []
             st.rerun()
 
@@ -206,9 +340,12 @@ with tab6:
          "workouts": st.session_state.workouts,
          "water": st.session_state.water}
     )
-    st.download_button("Download backup", backup, file_name="fitness_backup.json")
+    st.download_button(
+        "Download backup", backup, file_name="fitness_backup.json",
+        icon=":material/download:",
+    )
     up = st.file_uploader("Restore backup", type="json")
-    if up and st.button("Restore"):
+    if up and st.button("Restore", icon=":material/upload:"):
         try:
             d = json.load(up)
             st.session_state.weights = d.get("weights", [])
