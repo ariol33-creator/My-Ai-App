@@ -2,12 +2,13 @@ import base64
 import io
 import json
 from datetime import date
-from supabase import create_client
+
 import markdown
 import pandas as pd
 import streamlit as st
 from openai import OpenAI
 from PIL import Image
+from supabase import create_client
 
 st.set_page_config(
     page_title="Fitness Coach",
@@ -122,9 +123,7 @@ def make_html(title, subtitle, body_md):
 
 def save_item(kind, title, content):
     st.session_state.library.append(
-        {"id": len(st.session_state.library) + int(date.today().strftime("%j")) * 1000
-              + len(content) % 997,
-         "kind": kind, "title": title, "date": str(date.today()), "content": content}
+        {"kind": kind, "title": title, "date": str(date.today()), "content": content}
     )
     st.toast("Saved", icon=":material/check_circle:")
 
@@ -138,32 +137,28 @@ def shrink(file):
 
 
 # ---------- state ----------
+PERSIST = ["weights", "workouts", "library", "photos", "water", "water_date"]
 defaults = {
     "msgs": [], "weights": [], "workouts": [], "library": [],
     "photos": [], "water": 0, "water_date": str(date.today()), "up_n": 0,
+    "user": None,
 }
 for k, v in defaults.items():
     if k not in st.session_state:
         st.session_state[k] = v
-if st.session_state.water_date != str(date.today()):
-    st.session_state.water = 0
-    st.session_state.water_date = str(date.today())
-# ---------- login + cloud save ----------
-PERSIST = ["weights", "workouts", "library", "photos", "water", "water_date"]
 
+# ---------- login ----------
 if "sb" not in st.session_state:
     st.session_state.sb = create_client(
         st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"]
     )
 sb = st.session_state.sb
 
-if "user" not in st.session_state:
-    st.session_state.user = None
-
 if st.session_state.user is None:
     st.title("My Fitness Coach")
-    mode = st.radio("Mode", ["Log in", "Sign up"], horizontal=True,
-                    label_visibility="collapsed")
+    mode = st.radio(
+        "Mode", ["Log in", "Sign up"], horizontal=True, label_visibility="collapsed"
+    )
     email = st.text_input("Email")
     pw = st.text_input("Password (min. 6 characters)", type="password")
     if st.button(mode, icon=":material/login:"):
@@ -183,6 +178,7 @@ if st.session_state.user is None:
     st.stop()
 
 
+# ---------- cloud save ----------
 def sync():
     data = {k: st.session_state[k] for k in PERSIST}
     s = json.dumps(data)
@@ -209,20 +205,21 @@ if not st.session_state.get("loaded"):
     st.session_state.last_saved = json.dumps(
         {k: st.session_state[k] for k in PERSIST}
     )
-    if st.session_state.water_date != str(date.today()):
-        st.session_state.water = 0
-        st.session_state.water_date = str(date.today())
+
+if st.session_state.water_date != str(date.today()):
+    st.session_state.water = 0
+    st.session_state.water_date = str(date.today())
 
 sync()
 
+# ---------- sidebar: profile + backup ----------
 with st.sidebar:
     st.caption(f"Signed in: {st.session_state.user.email}")
     if st.button("Log out", icon=":material/logout:"):
         sync()
         st.session_state.clear()
         st.rerun()
-# ---------- sidebar: profile + backup ----------
-with st.sidebar:
+
     st.header("Profile")
     sex = st.radio("Sex", ["Male", "Female"], horizontal=True)
     age = st.number_input("Age", 14, 100, 25)
@@ -235,11 +232,8 @@ with st.sidebar:
 
     st.divider()
     st.header("Backup")
-    st.caption("Data is lost when you close the page. Download a backup to keep it.")
-    backup = json.dumps(
-        {k: st.session_state[k]
-         for k in ["weights", "workouts", "library", "photos", "water"]}
-    )
+    st.caption("Extra safety copy as a file.")
+    backup = json.dumps({k: st.session_state[k] for k in PERSIST})
     st.download_button(
         "Download backup", backup, file_name="fitness_backup.json",
         icon=":material/download:",
@@ -328,7 +322,10 @@ with tab2:
             icon=":material/download:",
         )
         if p2.button("Save plan", icon=":material/bookmark_add:"):
-            save_item("Workout", f"Workout | {st.session_state.plan_sub}", st.session_state.plan)
+            save_item(
+                "Workout", f"Workout | {st.session_state.plan_sub}",
+                st.session_state.plan,
+            )
 
 # ---------- Tab 3: Nutrition ----------
 with tab3:
@@ -377,7 +374,9 @@ with tab3:
             icon=":material/download:",
         )
         if n2.button("Save meal plan", icon=":material/bookmark_add:"):
-            save_item("Meal", f"Meal | {st.session_state.meal_sub}", st.session_state.meal)
+            save_item(
+                "Meal", f"Meal | {st.session_state.meal_sub}", st.session_state.meal
+            )
 
 # ---------- Tab 4: Track (water + log) ----------
 with tab4:
@@ -423,7 +422,10 @@ with tab4:
         st.session_state.workouts = edited.to_dict("records")
         today_df = edited[edited["date"] == str(date.today())]
         t1, t2 = st.columns(2)
-        t1.metric("Sets today", f"{pd.to_numeric(today_df['sets'], errors='coerce').sum():.0f}")
+        t1.metric(
+            "Sets today",
+            f"{pd.to_numeric(today_df['sets'], errors='coerce').sum():.0f}",
+        )
         vol = (
             pd.to_numeric(today_df["sets"], errors="coerce")
             * pd.to_numeric(today_df["reps"], errors="coerce")
@@ -434,7 +436,9 @@ with tab4:
 # ---------- Tab 5: Progress ----------
 with tab5:
     st.subheader("Weight")
-    new_w = st.number_input("Today's weight (kg)", 30.0, 250.0, float(weight), step=0.1, key="new_w")
+    new_w = st.number_input(
+        "Today's weight (kg)", 30.0, 250.0, float(weight), step=0.1, key="new_w"
+    )
     target_w = st.number_input("Target weight (kg, optional)", 0.0, 250.0, 0.0, step=0.5)
     if st.button("Save weight", icon=":material/save:"):
         st.session_state.weights.append({"date": str(date.today()), "kg": new_w})
@@ -475,7 +479,10 @@ with tab5:
         cols = st.columns(2)
         for i, p in enumerate(photos):
             with cols[i % 2]:
-                st.image(base64.b64decode(p["b64"]), caption=f"{p['date']} {p['note']}".strip())
+                st.image(
+                    base64.b64decode(p["b64"]),
+                    caption=f"{p['date']} {p['note']}".strip(),
+                )
                 if st.button("Delete", key=f"delp_{i}", icon=":material/delete:"):
                     st.session_state.photos.pop(i)
                     st.rerun()
@@ -498,5 +505,6 @@ with tab6:
             )
             if s2.button("Delete", key=f"del_{i}", icon=":material/delete:"):
                 st.session_state.library.pop(i)
-             st.rerun()
+                st.rerun()
+
 sync()
