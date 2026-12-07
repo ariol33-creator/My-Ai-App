@@ -148,7 +148,79 @@ for k, v in defaults.items():
 if st.session_state.water_date != str(date.today()):
     st.session_state.water = 0
     st.session_state.water_date = str(date.today())
+# ---------- login + cloud save ----------
+PERSIST = ["weights", "workouts", "library", "photos", "water", "water_date"]
 
+if "sb" not in st.session_state:
+    st.session_state.sb = create_client(
+        st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"]
+    )
+sb = st.session_state.sb
+
+if "user" not in st.session_state:
+    st.session_state.user = None
+
+if st.session_state.user is None:
+    st.title("My Fitness Coach")
+    mode = st.radio("Mode", ["Log in", "Sign up"], horizontal=True,
+                    label_visibility="collapsed")
+    email = st.text_input("Email")
+    pw = st.text_input("Password (min. 6 characters)", type="password")
+    if st.button(mode, icon=":material/login:"):
+        try:
+            creds = {"email": email.strip(), "password": pw}
+            if mode == "Sign up":
+                res = sb.auth.sign_up(creds)
+            else:
+                res = sb.auth.sign_in_with_password(creds)
+            if res.session is None:
+                st.info("Check your email to confirm, then log in.")
+            else:
+                st.session_state.user = res.user
+                st.rerun()
+        except Exception as e:
+            st.error(f"Login failed: {e}")
+    st.stop()
+
+
+def sync():
+    data = {k: st.session_state[k] for k in PERSIST}
+    s = json.dumps(data)
+    if s != st.session_state.get("last_saved"):
+        try:
+            sb.table("user_data").upsert(
+                {"user_id": st.session_state.user.id, "data": data}
+            ).execute()
+            st.session_state.last_saved = s
+        except Exception as e:
+            st.warning(f"Could not save: {e}")
+
+
+if not st.session_state.get("loaded"):
+    try:
+        rows = sb.table("user_data").select("data").execute().data
+        if rows:
+            for k in PERSIST:
+                if k in rows[0]["data"]:
+                    st.session_state[k] = rows[0]["data"][k]
+    except Exception as e:
+        st.warning(f"Could not load data: {e}")
+    st.session_state.loaded = True
+    st.session_state.last_saved = json.dumps(
+        {k: st.session_state[k] for k in PERSIST}
+    )
+    if st.session_state.water_date != str(date.today()):
+        st.session_state.water = 0
+        st.session_state.water_date = str(date.today())
+
+sync()
+
+with st.sidebar:
+    st.caption(f"Signed in: {st.session_state.user.email}")
+    if st.button("Log out", icon=":material/logout:"):
+        sync()
+        st.session_state.clear()
+        st.rerun()
 # ---------- sidebar: profile + backup ----------
 with st.sidebar:
     st.header("Profile")
