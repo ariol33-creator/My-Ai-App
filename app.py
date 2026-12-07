@@ -160,7 +160,7 @@ COOKIE_AGE = 60 * 60 * 24 * 60
 
 # auto login from cookie
 if st.session_state.user is None and not st.session_state.get("cookie_tried"):
-        try:
+    try:
         token = cookies.get(COOKIE)
     except TypeError:
         token = None
