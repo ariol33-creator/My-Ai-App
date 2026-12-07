@@ -3,3 +3,4 @@ openai
 markdown
 supabase
 pillow
+streamlit-cookies-controller
