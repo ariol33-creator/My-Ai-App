@@ -498,4 +498,5 @@ with tab6:
             )
             if s2.button("Delete", key=f"del_{i}", icon=":material/delete:"):
                 st.session_state.library.pop(i)
-sync()                st.rerun()
+             st.rerun()
+sync()
