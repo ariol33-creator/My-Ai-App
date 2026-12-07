@@ -2,7 +2,7 @@ import base64
 import io
 import json
 from datetime import date
-
+from supabase import create_client
 import markdown
 import pandas as pd
 import streamlit as st
