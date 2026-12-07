@@ -154,8 +154,155 @@ if "sb" not in st.session_state:
         st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"]
     )
 sb = st.session_state.sb
+cookies = CookieController()
+COOKIE = "sb_refresh"
+COOKIE_AGE = 60 * 60 * 24 * 60
+
+# auto login from cookie
+if st.session_state.user is None and not st.session_state.get("cookie_tried"):
+    token = cookies.get(COOKIE)
+    tries = st.session_state.get("cookie_n", 0)
+    if token is None and tries < 2:
+        st.session_state.cookie_n = tries + 1
+        time.sleep(0.7)
+        st.rerun()
+    st.session_state.cookie_tried = True
+    if token:
+        try:
+            res = sb.auth.refresh_session(token)
+            if res.session:
+                st.session_state.user = res.user
+                cookies.set(COOKIE, res.session.refresh_token, max_age=COOKIE_AGE)
+        except Exception:
+            cookies.remove(COOKIE)
 
 if st.session_state.user is None:
+    st.title("My Fitness Coach")
+    mode = st.radio(
+        "Mode", ["Log in", "Sign up"], horizontal=True, label_visibility="collapsed"
+    )
+    email = st.text_input("Email")
+    pw = st.text_input("Password (min. 6 characters)", type="password")
+    if st.button(mode, icon=":material/login:"):
+        try:
+            creds = {"email": email.strip(), "password": pw}
+            if mode == "Sign up":
+                res = sb.auth.sign_up(creds)
+            else:
+                res = sb.auth.sign_in_with_password(creds)
+            if res.session is None:
+                st.info("Check your email to confirm, then log in.")
+            else:
+                st.session_state.user = res.user
+                cookies.set(COOKIE, res.session.refresh_token, max_age=COOKIE_AGE)
+                time.sleep(0.6)
+                st.rerun()
+        except Exception as e:
+            st.error(f"Login failed: {e}")
+    st.stop()
+
+# keep the cookie up to date (tokens rotate)
+try:
+    cur = sb.auth.get_session()
+    if cur and cur.refresh_token != st.session_state.get("rt"):
+        cookies.set(COOKIE, cur.refresh_token, max_age=COOKIE_AGE)
+        st.session_state.rt = cur.refresh_token
+except Exception:
+    pass
+
+
+# ---------- cloud save ----------
+def sync():
+    data = {k: st.session_state[k] for k in PERSIST}
+    s = json.dumps(data)
+    if s != st.session_state.get("last_saved"):
+        try:
+            sb.table("user_data").upsert(
+                {"user_id": st.session_state.user.id, "data": data}
+            ).execute()
+            st.session_state.last_saved = s
+        except Exception as e:
+            st.warning(f"Could not save: {e}")
+
+
+def daily_backup():
+    today = str(date.today())
+    if st.session_state.get("backup_day") == today:
+        return
+    try:
+        rows = sb.table("user_backups").select("day").order("day", desc=True).execute().data
+        days = [r["day"] for r in rows]
+        if today not in days:
+            sb.table("user_backups").insert(
+                {"user_id": st.session_state.user.id, "day": today,
+                 "data": {k: st.session_state[k] for k in PERSIST}}
+            ).execute()
+            days.insert(0, today)
+        for old in days[14:]:
+            sb.table("user_backups").delete().eq("day", old).execute()
+        st.session_state.backup_days = days[:14]
+        st.session_state.backup_day = today
+    except Exception as e:
+        st.warning(f"Backup failed: {e}")
+
+
+if not st.session_state.get("loaded"):
+    try:
+        rows = sb.table("user_data").select("data").execute().data
+        if rows:
+            for k in PERSIST:
+                if k in rows[0]["data"]:
+                    st.session_state[k] = rows[0]["data"][k]
+    except Exception as e:
+        st.warning(f"Could not load data: {e}")
+    st.session_state.loaded = True
+    st.session_state.last_saved = json.dumps(
+        {k: st.session_state[k] for k in PERSIST}
+    )
+
+if st.session_state.water_date != str(date.today()):
+    st.session_state.water = 0
+    st.session_state.water_date = str(date.today())
+
+daily_backup()
+sync()
+
+# ---------- sidebar: profile + backups ----------
+with st.sidebar:
+    st.caption(f"Signed in: {st.session_state.user.email}")
+    if st.button("Log out", icon=":material/logout:"):
+        sync()
+        cookies.remove(COOKIE)
+        time.sleep(0.6)
+        st.session_state.clear()
+        st.rerun()
+
+    st.header("Profile")
+    sex = st.radio("Sex", ["Male", "Female"], horizontal=True)
+    age = st.number_input("Age", 14, 100, 25)
+    weight = st.number_input("Weight (kg)", 30.0, 250.0, 70.0, step=0.5)
+    height = st.number_input("Height (cm)", 120, 230, 175)
+    activity = st.selectbox(
+        "Activity level",
+        ["Little exercise", "Light (1-3 days)", "Moderate (3-5 days)", "Very active"],
+    )
+
+    st.divider()
+    st.header("Backups")
+    st.caption("Saved automatically every day (last 14 days).")
+    backup_days = st.session_state.get("backup_days", [])
+    if backup_days:
+        pick = st.selectbox("Restore from", backup_days)
+        if st.button("Restore this backup", icon=":material/restore:"):
+            try:
+                row = sb.table("user_backups").select("data").eq("day", pick).execute().data
+                if row:
+                    for k in PERSIST:
+                        if k in row[0]["data"]:
+                            st.session_state[k] = row[0]["data"][k]
+                    st.rerun()
+            except Exception as e:
+                st.error(f"Restore failed: {e}")
     st.title("My Fitness Coach")
     mode = st.radio(
         "Mode", ["Log in", "Sign up"], horizontal=True, label_visibility="collapsed"
